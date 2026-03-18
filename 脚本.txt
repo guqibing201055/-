@@ -1,0 +1,1994 @@
+pcall(function()
+    for _, g in pairs(game:GetService("CoreGui"):GetChildren()) do
+        if g.Name == "LegendFixMenu" or g.Name == "AimTurnSettings" or g.Name == "ShieldSettings" 
+        or g.Name == "ItemListWindow" or g.Name == "ItemSettingWindow" or g.Name == "HeldItemEditorWindow" then
+            pcall(function() g:Destroy() end)
+        end
+    end
+    if _G.GlobalFunLoops then
+        for _, loop in pairs(_G.GlobalFunLoops) do
+            pcall(function() loop:Disconnect() end)
+        end
+    end
+    _G.GlobalFunLoops = {}
+    if _G.ShieldRangeVisual then pcall(function() _G.ShieldRangeVisual:Destroy() end) end
+end)
+
+local UIS = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPack = game:GetService("StarterPack")
+local StarterGear = game:GetService("StarterGear")
+local plr = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
+
+local Config = {
+    MainBg = Color3.new(0.1, 0.1, 0.12),
+    TabBarBg = Color3.new(0.07, 0.07, 0.09),
+    TabNormal = Color3.new(0.15, 0.15, 0.18),
+    TabActive = Color3.new(0.22, 0.35, 0.55),
+    BtnNormal = Color3.new(0.18, 0.18, 0.22),
+    BtnRed = Color3.new(0.45, 0.1, 0.1),
+    BtnBlue = Color3.new(0.15, 0.35, 0.6),
+    BtnPurple = Color3.new(0.4, 0.2, 0.6),
+    BtnGreen = Color3.new(0, 0.5, 0.2),
+    BtnOrange = Color3.new(0.6, 0.3, 0.1),
+    InputBg = Color3.new(0.15, 0.15, 0.18),
+    TextWhite = Color3.new(1,1,1),
+}
+
+local GlobalState = {
+    FlyScript = false,
+    WallHack = false,
+    NightVision = false,
+    AutoAttack = false,
+    AutoAimTurn = false,
+    EnemyShield = false,
+}
+
+local AimTurnConfig = {
+    LockRange = 35,
+}
+local ShieldConfig = {
+    PushRange = 25,
+    PushForce = 80,
+    ShowRange = false,
+}
+
+local function AddLoop(loop)
+    table.insert(_G.GlobalFunLoops, loop)
+end
+local function ClearAllLoops()
+    for _, loop in ipairs(_G.GlobalFunLoops) do
+        pcall(function() loop:Disconnect() end)
+    end
+    _G.GlobalFunLoops = {}
+end
+
+local function RunOriginalFly()
+    pcall(function()
+        loadstring(game:HttpGet("https://rawscripts.net/raw/Universal-Script-fly-gui-v3-46328"))()
+    end)
+end
+
+local function StartAutoAttack()
+    GlobalState.AutoAttack = true
+    local loop = RunService.Heartbeat:Connect(function()
+        if not GlobalState.AutoAttack then return end
+        pcall(function()
+            local char = plr.Character
+            if not char then return end
+            local tool = char:FindFirstChildOfClass("Tool")
+            if tool then tool:Activate() end
+        end)
+    end)
+    AddLoop(loop)
+end
+local function StopAutoAttack()
+    GlobalState.AutoAttack = false
+end
+
+local function StartAutoAimTurn()
+    GlobalState.AutoAimTurn = true
+    local loop = RunService.Heartbeat:Connect(function()
+        if not GlobalState.AutoAimTurn then return end
+        pcall(function()
+            local char = plr.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if not root then return end
+            local target = nil
+            local minDist = AimTurnConfig.LockRange
+            for _, v in pairs(Players:GetPlayers()) do
+                if v == plr then continue end
+                local tChar = v.Character
+                local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
+                local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
+                if not tRoot or not tHum or tHum.Health <= 0 then continue end
+                local dist = (root.Position - tRoot.Position).Magnitude
+                if dist < minDist then
+                    minDist = dist
+                    target = tRoot
+                end
+            end
+            if target then
+                local lookPos = Vector3.new(target.Position.X, root.Position.Y, target.Position.Z)
+                root.CFrame = CFrame.new(root.Position, lookPos)
+            end
+        end)
+    end)
+    AddLoop(loop)
+end
+local function StopAutoAimTurn()
+    GlobalState.AutoAimTurn = false
+end
+
+local function StartWallHack()
+    GlobalState.WallHack = true
+    local loop = RunService.Stepped:Connect(function()
+        if not GlobalState.WallHack then return end
+        pcall(function()
+            local char = plr.Character
+            if char then
+                for _, p in pairs(char:GetDescendants()) do
+                    if p:IsA("BasePart") then p.CanCollide = false end
+                end
+            end
+        end)
+    end)
+    AddLoop(loop)
+end
+local function StopWallHack()
+    GlobalState.WallHack = false
+end
+
+local function StartNightVision()
+    GlobalState.NightVision = true
+    Lighting.Ambient = Color3.new(1,1,1)
+    Lighting.Brightness = 10
+    Lighting.GlobalShadows = false
+end
+local function StopNightVision()
+    GlobalState.NightVision = false
+    Lighting.Ambient = Color3.new(0.5,0.5,0.5)
+    Lighting.Brightness = 2
+    Lighting.GlobalShadows = true
+end
+
+local function StartEnemyShield()
+    GlobalState.EnemyShield = true
+    local function UpdateRangeVisual()
+        if not ShieldConfig.ShowRange then
+            if _G.ShieldRangeVisual then
+                pcall(function() _G.ShieldRangeVisual:Destroy() end)
+                _G.ShieldRangeVisual = nil
+            end
+            return
+        end
+        if not _G.ShieldRangeVisual then
+            local visual = Instance.new("Part")
+            visual.Name = "ShieldRangeVisual"
+            visual.Shape = Enum.PartType.Block
+            visual.Anchored = true
+            visual.CanCollide = false
+            visual.CanTouch = false
+            visual.CanQuery = false
+            visual.Transparency = 0.7
+            visual.BrickColor = BrickColor.new("Bright blue")
+            visual.Material = Enum.Material.ForceField
+            visual.Parent = Workspace
+            _G.ShieldRangeVisual = visual
+        end
+        local myRoot = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+        if myRoot and _G.ShieldRangeVisual then
+            local range = ShieldConfig.PushRange
+            _G.ShieldRangeVisual.Size = Vector3.new(range*2, 5, range*2)
+            _G.ShieldRangeVisual.Position = Vector3.new(myRoot.Position.X, myRoot.Position.Y, myRoot.Position.Z)
+        end
+    end
+
+    local shieldLoop = RunService.Heartbeat:Connect(function()
+        if not GlobalState.EnemyShield then return end
+        pcall(function()
+            UpdateRangeVisual()
+            local myRoot = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+            if not myRoot then return end
+            local myPos = myRoot.Position
+            for _, v in pairs(Players:GetPlayers()) do
+                if v == plr then continue end
+                local tRoot = v.Character and v.Character:FindFirstChild("HumanoidRootPart")
+                local tHum = v.Character and v.Character:FindFirstChildOfClass("Humanoid")
+                if not tRoot or not tHum or tHum.Health <= 0 then continue end
+                local dist = (myPos - tRoot.Position).Magnitude
+                if dist < ShieldConfig.PushRange then
+                    local dir = (tRoot.Position - myPos).Unit
+                    tRoot.Velocity = dir * ShieldConfig.PushForce
+                    myRoot.Velocity = -dir * ShieldConfig.PushForce * 0.5
+                end
+            end
+        end)
+    end)
+    AddLoop(shieldLoop)
+end
+local function StopEnemyShield()
+    GlobalState.EnemyShield = false
+    if _G.ShieldRangeVisual then
+        pcall(function() _G.ShieldRangeVisual:Destroy() end)
+        _G.ShieldRangeVisual = nil
+    end
+end
+
+local function OpenAimTurnSettings()
+    pcall(function() if CoreGui:FindFirstChild("AimTurnSettings") then CoreGui.AimTurnSettings:Destroy() end end)
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "AimTurnSettings"
+    sg.Parent = CoreGui
+    local bg = Instance.new("Frame")
+    bg.Size = UDim2.new(0,320,0,160)
+    bg.Position = UDim2.new(0.5,-160,0.5,-80)
+    bg.BackgroundColor3 = Color3.new(0.12,0.12,0.15)
+    bg.BorderSizePixel = 1
+    bg.Parent = sg
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1,0,0,30)
+    title.BackgroundTransparency = 1
+    title.Text = "自瞄转向设置"
+    title.TextColor3 = Color3.new(1,1,1)
+    title.TextSize = 18
+    title.Parent = bg
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.new(0,30,0,30)
+    close.Position = UDim2.new(1,-35,0,5)
+    close.BackgroundTransparency = 1
+    close.Text = "×"
+    close.TextColor3 = Color3.new(1,0.2,0.2)
+    close.Parent = bg
+    close.MouseButton1Click:Connect(function() sg:Destroy() end)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(0.9,0,0,40)
+    f.Position = UDim2.new(0.05,0,0,50)
+    f.BackgroundTransparency = 1
+    f.Parent = bg
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(0.4,0,1,0)
+    l.Position = UDim2.new(0,0,0,0)
+    l.BackgroundTransparency = 1
+    l.Text = "锁定范围(格)"
+    l.TextColor3 = Color3.new(1,1,1)
+    l.TextSize = 16
+    l.Parent = f
+    local input = Instance.new("TextBox")
+    input.Size = UDim2.new(0.25,0,0,30)
+    input.Position = UDim2.new(0.4,0,0,5)
+    input.BackgroundColor3 = Config.InputBg
+    input.Text = tostring(AimTurnConfig.LockRange)
+    input.TextColor3 = Color3.new(1,1,1)
+    input.ClearTextOnFocus = false
+    input.Parent = f
+    local confirm = Instance.new("TextButton")
+    confirm.Size = UDim2.new(0.25,0,0,30)
+    confirm.Position = UDim2.new(0.67,0,0,5)
+    confirm.BackgroundColor3 = Config.BtnBlue
+    confirm.Text = "确定"
+    confirm.TextColor3 = Color3.new(1,1,1)
+    confirm.Parent = f
+    confirm.MouseButton1Click:Connect(function()
+        local num = tonumber(input.Text)
+        if not num then return end
+        num = math.clamp(num, 5, 100)
+        AimTurnConfig.LockRange = num
+        input.Text = tostring(num)
+    end)
+end
+
+local function OpenShieldSettings()
+    pcall(function() if CoreGui:FindFirstChild("ShieldSettings") then CoreGui.ShieldSettings:Destroy() end end)
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "ShieldSettings"
+    sg.Parent = CoreGui
+    local bg = Instance.new("Frame")
+    bg.Size = UDim2.new(0,340,0,250)
+    bg.Position = UDim2.new(0.5,-170,0.5,-125)
+    bg.BackgroundColor3 = Color3.new(0.12,0.12,0.15)
+    bg.BorderSizePixel = 1
+    bg.Parent = sg
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1,0,0,30)
+    title.BackgroundTransparency = 1
+    title.Text = "隔离敌人设置"
+    title.TextColor3 = Color3.new(1,1,1)
+    title.TextSize = 18
+    title.Parent = bg
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.new(0,30,0,30)
+    close.Position = UDim2.new(1,-35,0,5)
+    close.BackgroundTransparency = 1
+    close.Text = "×"
+    close.TextColor3 = Color3.new(1,0.2,0.2)
+    close.Parent = bg
+    close.MouseButton1Click:Connect(function() sg:Destroy() end)
+    local function CreateInputSetting(y, txt, key, min, max)
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(0.9,0,0,40)
+        f.Position = UDim2.new(0.05,0,0,y)
+        f.BackgroundTransparency = 1
+        f.Parent = bg
+        local l = Instance.new("TextLabel")
+        l.Size = UDim2.new(0.4,0,1,0)
+        l.Position = UDim2.new(0,0,0,0)
+        l.BackgroundTransparency = 1
+        l.Text = txt
+        l.TextColor3 = Color3.new(1,1,1)
+        l.TextSize = 16
+        l.Parent = f
+        local input = Instance.new("TextBox")
+        input.Size = UDim2.new(0.25,0,0,30)
+        input.Position = UDim2.new(0.4,0,0,5)
+        input.BackgroundColor3 = Config.InputBg
+        input.Text = tostring(ShieldConfig[key])
+        input.TextColor3 = Color3.new(1,1,1)
+        input.ClearTextOnFocus = false
+        input.Parent = f
+        local confirm = Instance.new("TextButton")
+        confirm.Size = UDim2.new(0.25,0,0,30)
+        confirm.Position = UDim2.new(0.67,0,0,5)
+        confirm.BackgroundColor3 = Config.BtnBlue
+        confirm.Text = "确定"
+        confirm.TextColor3 = Color3.new(1,1,1)
+        confirm.Parent = f
+        confirm.MouseButton1Click:Connect(function()
+            local num = tonumber(input.Text)
+            if not num then return end
+            num = math.clamp(num, min, max)
+            ShieldConfig[key] = num
+            input.Text = tostring(num)
+        end)
+    end
+    local function CreateToggle(y, txt, key)
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(0.9,0,0,40)
+        f.Position = UDim2.new(0.05,0,0,y)
+        f.BackgroundTransparency = 1
+        f.Parent = bg
+        local l = Instance.new("TextLabel")
+        l.Size = UDim2.new(0.6,0,1,0)
+        l.Position = UDim2.new(0,0,0,0)
+        l.BackgroundTransparency = 1
+        l.Text = txt
+        l.TextColor3 = Color3.new(1,1,1)
+        l.TextSize = 16
+        l.Parent = f
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(0.3,0,0,30)
+        b.Position = UDim2.new(0.7,0,0,5)
+        b.BackgroundColor3 = ShieldConfig[key] and Color3.new(0,0.6,0) or Color3.new(0.3,0.3,0.3)
+        b.Text = ShieldConfig[key] and "开启" or "关闭"
+        b.TextColor3 = Color3.new(1,1,1)
+        b.Parent = f
+        b.MouseButton1Click:Connect(function()
+            ShieldConfig[key] = not ShieldConfig[key]
+            b.BackgroundColor3 = ShieldConfig[key] and Color3.new(0,0.6,0) or Color3.new(0.3,0.3,0.3)
+            b.Text = ShieldConfig[key] and "开启" or "关闭"
+        end)
+    end
+    CreateInputSetting(40, "推开范围(格)", "PushRange", 5, 100)
+    CreateInputSetting(90, "推开力度", "PushForce", 10, 200)
+    CreateToggle(140, "隔离范围可视化", "ShowRange")
+end
+
+-- ====================== 新增功能1：全道具获取 ======================
+local function GetAllGameItems()
+    local items = {}
+    local addedNames = {}
+
+    local searchPaths = {
+        ReplicatedStorage,
+        StarterPack,
+        StarterGear,
+        Workspace,
+        game:GetService("ReplicatedFirst"),
+        game:GetService("ServerStorage"),
+        game:GetService("Lighting"),
+        game:GetService("Teams"),
+        game:GetService("SoundService"),
+        game:GetService("Chat"),
+    }
+
+    for _, path in pairs(searchPaths) do
+        pcall(function()
+            for _, obj in pairs(path:GetDescendants()) do
+                if obj:IsA("Tool") and not addedNames[obj.Name] then
+                    addedNames[obj.Name] = true
+                    table.insert(items, obj)
+                end
+            end
+        end)
+    end
+
+    table.sort(items, function(a,b) return a.Name < b.Name end)
+    return items
+end
+
+local function OpenItemSettingWindow(itemObj, parentWindow)
+    pcall(function() CoreGui:FindFirstChild("ItemSettingWindow"):Destroy() end)
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "ItemSettingWindow"
+    sg.Parent = CoreGui
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 320, 0, 280)
+    mainFrame.Position = UDim2.new(0.5, -160, 0.5, -140)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(15,15,15)
+    mainFrame.BorderSizePixel = 1
+    mainFrame.BorderColor3 = Color3.fromRGB(60,60,60)
+    mainFrame.Parent = sg
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = mainFrame
+
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, -20, 0, 35)
+    titleLabel.Position = UDim2.new(0, 10, 0, 10)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = "道具设置："..itemObj.Name
+    titleLabel.TextColor3 = Color3.new(1,1,1)
+    titleLabel.TextSize = 18
+    titleLabel.Font = Enum.Font.SourceSansBold
+    titleLabel.Parent = mainFrame
+
+    local countFrame = Instance.new("Frame")
+    countFrame.Size = UDim2.new(1, -20, 0, 40)
+    countFrame.Position = UDim2.new(0, 10, 0, 55)
+    countFrame.BackgroundTransparency = 1
+    countFrame.Parent = mainFrame
+
+    local countLabel = Instance.new("TextLabel")
+    countLabel.Size = UDim2.new(0, 100, 1, 0)
+    countLabel.Position = UDim2.new(0, 0, 0, 0)
+    countLabel.BackgroundTransparency = 1
+    countLabel.Text = "获取数量："
+    countLabel.TextColor3 = Color3.new(1,1,1)
+    countLabel.TextSize = 15
+    countLabel.TextXAlignment = Enum.TextXAlignment.Left
+    countLabel.Parent = countFrame
+
+    local countInput = Instance.new("TextBox")
+    countInput.Size = UDim2.new(0, 150, 0, 35)
+    countInput.Position = UDim2.new(0, 100, 0, 2)
+    countInput.BackgroundColor3 = Config.InputBg
+    countInput.Text = "1"
+    countInput.TextColor3 = Color3.new(1,1,1)
+    countInput.TextSize = 15
+    countInput.TextXAlignment = Enum.TextXAlignment.Center
+    countInput.Parent = countFrame
+    local countCorner = Instance.new("UICorner")
+    countCorner.CornerRadius = UDim.new(0, 5)
+    countCorner.Parent = countInput
+
+    local useFrame = Instance.new("Frame")
+    useFrame.Size = UDim2.new(1, -20, 0, 40)
+    useFrame.Position = UDim2.new(0, 10, 0, 105)
+    useFrame.BackgroundTransparency = 1
+    useFrame.Parent = mainFrame
+
+    local useLabel = Instance.new("TextLabel")
+    useLabel.Size = UDim2.new(0, 100, 1, 0)
+    useLabel.Position = UDim2.new(0, 0, 0, 0)
+    useLabel.BackgroundTransparency = 1
+    useLabel.Text = "使用次数："
+    useLabel.TextColor3 = Color3.new(1,1,1)
+    useLabel.TextSize = 15
+    useLabel.TextXAlignment = Enum.TextXAlignment.Left
+    useLabel.Parent = useFrame
+
+    local useInput = Instance.new("TextBox")
+    useInput.Size = UDim2.new(0, 150, 0, 35)
+    useInput.Position = UDim2.new(0, 100, 0, 2)
+    useInput.BackgroundColor3 = Config.InputBg
+    useInput.Text = "0"
+    useInput.PlaceholderText = "0=无限使用"
+    useInput.TextColor3 = Color3.new(1,1,1)
+    useInput.TextSize = 15
+    useInput.TextXAlignment = Enum.TextXAlignment.Center
+    useInput.Parent = useFrame
+    local useCorner = Instance.new("UICorner")
+    useCorner.CornerRadius = UDim.new(0, 5)
+    useCorner.Parent = useInput
+
+    local tipLabel = Instance.new("TextLabel")
+    tipLabel.Size = UDim2.new(1, -20, 0, 20)
+    tipLabel.Position = UDim2.new(0, 10, 0, 150)
+    tipLabel.BackgroundTransparency = 1
+    tipLabel.Text = "提示：使用次数填0，自动设置为无限耐久"
+    tipLabel.TextColor3 = Color3.fromRGB(200,200,100)
+    tipLabel.TextSize = 12
+    tipLabel.TextXAlignment = Enum.TextXAlignment.Left
+    tipLabel.Parent = mainFrame
+
+    local cancelBtn = Instance.new("TextButton")
+    cancelBtn.Size = UDim2.new(0, 140, 0, 40)
+    cancelBtn.Position = UDim2.new(0, 10, 0, 180)
+    cancelBtn.BackgroundColor3 = Color3.fromRGB(80,80,80)
+    cancelBtn.Text = "取消"
+    cancelBtn.TextColor3 = Color3.new(1,1,1)
+    cancelBtn.TextSize = 15
+    cancelBtn.Font = Enum.Font.SourceSansBold
+    cancelBtn.Parent = mainFrame
+    local cancelCorner = Instance.new("UICorner")
+    cancelCorner.CornerRadius = UDim.new(0, 6)
+    cancelCorner.Parent = cancelBtn
+
+    local confirmBtn = Instance.new("TextButton")
+    confirmBtn.Size = UDim2.new(0, 140, 0, 40)
+    confirmBtn.Position = UDim2.new(1, -150, 0, 180)
+    confirmBtn.BackgroundColor3 = Config.BtnGreen
+    confirmBtn.Text = "确定获取"
+    confirmBtn.TextColor3 = Color3.new(1,1,1)
+    confirmBtn.TextSize = 15
+    confirmBtn.Font = Enum.Font.SourceSansBold
+    confirmBtn.Parent = mainFrame
+    local confirmCorner = Instance.new("UICorner")
+    confirmCorner.CornerRadius = UDim.new(0, 6)
+    confirmCorner.Parent = confirmBtn
+
+    cancelBtn.MouseButton1Click:Connect(function()
+        sg:Destroy()
+    end)
+
+    confirmBtn.MouseButton1Click:Connect(function()
+        local count = tonumber(countInput.Text)
+        local useCount = tonumber(useInput.Text)
+        if not count or count < 1 then
+            tipLabel.Text = "❌ 请输入有效的数量"
+            tipLabel.TextColor3 = Color3.fromRGB(255,80,80)
+            return
+        end
+        if not useCount or useCount < 0 then
+            tipLabel.Text = "❌ 请输入有效的使用次数"
+            tipLabel.TextColor3 = Color3.fromRGB(255,80,80)
+            return
+        end
+
+        local successCount = 0
+        local backpack = plr:FindFirstChild("Backpack")
+        if not backpack then
+            tipLabel.Text = "❌ 未找到背包"
+            tipLabel.TextColor3 = Color3.fromRGB(255,80,80)
+            return
+        end
+
+        for i=1, count do
+            pcall(function()
+                local clonedItem = itemObj:Clone()
+                if useCount == 0 then
+                    local useValueNames = {"Uses", "Durability", "RemainingUses", "MaxUses", "Ammo", "ClipSize"}
+                    for _, name in pairs(useValueNames) do
+                        local valObj = clonedItem:FindFirstChild(name, true)
+                        if valObj and (valObj:IsA("NumberValue") or valObj:IsA("IntValue")) then
+                            valObj.Value = 999999
+                        end
+                    end
+                else
+                    local useValueNames = {"Uses", "Durability", "RemainingUses"}
+                    for _, name in pairs(useValueNames) do
+                        local valObj = clonedItem:FindFirstChild(name, true)
+                        if valObj and (valObj:IsA("NumberValue") or valObj:IsA("IntValue")) then
+                            valObj.Value = useCount
+                        end
+                    end
+                end
+                clonedItem.Parent = backpack
+                successCount += 1
+            end)
+        end
+
+        if successCount > 0 then
+            tipLabel.Text = string.format("✅ 成功获取%d个 %s", successCount, itemObj.Name)
+            tipLabel.TextColor3 = Color3.fromRGB(80,255,80)
+            task.delay(1, function()
+                sg:Destroy()
+            end)
+        else
+            tipLabel.Text = "❌ 获取道具失败，该道具无法克隆"
+            tipLabel.TextColor3 = Color3.fromRGB(255,80,80)
+        end
+    end)
+end
+
+local function OpenItemListWindow()
+    pcall(function() CoreGui:FindFirstChild("ItemListWindow"):Destroy() end)
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "ItemListWindow"
+    sg.Parent = CoreGui
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0.9, 0, 0.85, 0)
+    mainFrame.Position = UDim2.new(0.05, 0, 0.075, 0)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(12,12,15)
+    mainFrame.BorderSizePixel = 1
+    mainFrame.BorderColor3 = Color3.fromRGB(50,50,60)
+    mainFrame.Parent = sg
+
+    local mainCorner = Instance.new("UICorner")
+    mainCorner.CornerRadius = UDim.new(0, 10)
+    mainCorner.Parent = mainFrame
+
+    local topBar = Instance.new("Frame")
+    topBar.Size = UDim2.new(1, 0, 0, 45)
+    topBar.Position = UDim2.new(0, 0, 0, 0)
+    topBar.BackgroundColor3 = Color3.fromRGB(20,20,25)
+    topBar.Parent = mainFrame
+
+    local topCorner = Instance.new("UICorner")
+    topCorner.CornerRadius = UDim.new(0, 10)
+    topCorner.Parent = topBar
+    local topClip = Instance.new("CanvasGroup")
+    topClip.Size = UDim2.new(1,0,1,0)
+    topClip.Parent = topBar
+    topClip.ClipsDescendants = true
+    topCorner.Parent = topClip
+
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(0, 200, 1, 0)
+    titleLabel.Position = UDim2.new(0, 15, 0, 0)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = "全服务器道具列表"
+    titleLabel.TextColor3 = Color3.new(1,1,1)
+    titleLabel.TextSize = 20
+    titleLabel.Font = Enum.Font.SourceSansBold
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = topBar
+
+    local countLabel = Instance.new("TextLabel")
+    countLabel.Size = UDim2.new(0, 150, 1, 0)
+    countLabel.Position = UDim2.new(0, 220, 0, 0)
+    countLabel.BackgroundTransparency = 1
+    countLabel.Text = "正在加载道具..."
+    countLabel.TextColor3 = Color3.fromRGB(200,200,200)
+    countLabel.TextSize = 14
+    countLabel.TextXAlignment = Enum.TextXAlignment.Left
+    countLabel.Parent = topBar
+
+    local refreshBtn = Instance.new("TextButton")
+    refreshBtn.Size = UDim2.new(0, 80, 0, 35)
+    refreshBtn.Position = UDim2.new(1, -180, 0, 5)
+    refreshBtn.BackgroundColor3 = Config.BtnBlue
+    refreshBtn.Text = "刷新"
+    refreshBtn.TextColor3 = Color3.new(1,1,1)
+    refreshBtn.TextSize = 15
+    refreshBtn.Font = Enum.Font.SourceSansBold
+    refreshBtn.Parent = topBar
+    local refreshCorner = Instance.new("UICorner")
+    refreshCorner.CornerRadius = UDim.new(0, 6)
+    refreshCorner.Parent = refreshBtn
+
+    local backBtn = Instance.new("TextButton")
+    backBtn.Size = UDim2.new(0, 80, 0, 35)
+    backBtn.Position = UDim2.new(1, -95, 0, 5)
+    backBtn.BackgroundColor3 = Config.BtnRed
+    backBtn.Text = "返回"
+    backBtn.TextColor3 = Color3.new(1,1,1)
+    backBtn.TextSize = 15
+    backBtn.Font = Enum.Font.SourceSansBold
+    backBtn.Parent = topBar
+    local backCorner = Instance.new("UICorner")
+    backCorner.CornerRadius = UDim.new(0, 6)
+    backCorner.Parent = backBtn
+
+    local scrollFrame = Instance.new("ScrollingFrame")
+    scrollFrame.Size = UDim2.new(1, -20, 1, -55)
+    scrollFrame.Position = UDim2.new(0, 10, 0, 50)
+    scrollFrame.BackgroundTransparency = 1
+    scrollFrame.BorderSizePixel = 0
+    scrollFrame.ScrollBarThickness = 8
+    scrollFrame.ScrollBarImageColor3 = Color3.fromRGB(60,60,70)
+    scrollFrame.Parent = mainFrame
+
+    local gridLayout = Instance.new("UIGridLayout")
+    gridLayout.Parent = scrollFrame
+    gridLayout.CellSize = UDim2.new(0, 90, 0, 110)
+    gridLayout.CellPadding = UDim2.new(0, 10, 0, 10)
+    gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+    gridLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+    gridLayout.FillDirection = Enum.FillDirection.Horizontal
+    gridLayout.SortOrder = Enum.SortOrder.Name
+
+    gridLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        scrollFrame.CanvasSize = UDim2.new(0, 0, 0, gridLayout.AbsoluteContentSize.Y + 20)
+    end)
+
+    local function LoadItems()
+        for _, child in pairs(scrollFrame:GetChildren()) do
+            if child:IsA("Frame") then child:Destroy() end
+        end
+        local allItems = GetAllGameItems()
+        countLabel.Text = string.format("共找到%d个道具", #allItems)
+        for _, item in pairs(allItems) do
+            pcall(function()
+                local itemCell = Instance.new("Frame")
+                itemCell.Size = UDim2.new(0, 90, 0, 110)
+                itemCell.BackgroundColor3 = Color3.fromRGB(25,25,30)
+                itemCell.Parent = scrollFrame
+                local cellCorner = Instance.new("UICorner")
+                cellCorner.CornerRadius = UDim.new(0, 6)
+                cellCorner.Parent = itemCell
+
+                local iconImg = Instance.new("ImageLabel")
+                iconImg.Size = UDim2.new(0, 60, 0, 60)
+                iconImg.Position = UDim2.new(0.5, -30, 0, 8)
+                iconImg.BackgroundTransparency = 1
+                iconImg.Image = item.TextureId or "rbxassetid://154966922"
+                iconImg.ScaleType = Enum.ScaleType.Fit
+                iconImg.Parent = itemCell
+
+                local nameLabel = Instance.new("TextLabel")
+                nameLabel.Size = UDim2.new(1, -6, 0, 30)
+                nameLabel.Position = UDim2.new(0, 3, 0, 75)
+                nameLabel.BackgroundTransparency = 1
+                nameLabel.Text = item.Name
+                nameLabel.TextColor3 = Color3.new(1,1,1)
+                nameLabel.TextSize = 12
+                nameLabel.Font = Enum.Font.SourceSans
+                nameLabel.TextWrapped = true
+                nameLabel.TextScaled = false
+                nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+                nameLabel.TextYAlignment = Enum.TextYAlignment.Top
+                nameLabel.Parent = itemCell
+
+                local clickBtn = Instance.new("TextButton")
+                clickBtn.Size = UDim2.new(1,0,1,0)
+                clickBtn.BackgroundTransparency = 1
+                clickBtn.Text = ""
+                clickBtn.Parent = itemCell
+                clickBtn.ZIndex = 10
+
+                clickBtn.MouseButton1Click:Connect(function()
+                    OpenItemSettingWindow(item, sg)
+                end)
+            end)
+        end
+    end
+
+    backBtn.MouseButton1Click:Connect(function()
+        sg:Destroy()
+    end)
+
+    refreshBtn.MouseButton1Click:Connect(function()
+        LoadItems()
+    end)
+
+    task.spawn(LoadItems)
+end
+
+-- ====================== 手持物品属性修改 全功能重制版 ======================
+local function OpenHeldItemEditor()
+    -- 清理旧窗口
+    for _,v in pairs(game.CoreGui:GetChildren()) do
+        if v.Name == "HeldItemEditor_NEW" then v:Destroy() end
+    end
+
+    -- 检查手持物品
+    local tool = plr.Character and plr.Character:FindFirstChildOfClass("Tool")
+    if not tool then
+        local tip = Instance.new("ScreenGui")
+        tip.Parent = CoreGui
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(0, 250, 0, 50)
+        label.Position = UDim2.new(0.5, -125, 0.5, -25)
+        label.BackgroundColor3 = Color3.fromRGB(15,15,15)
+        label.Text = "❌ 请先手持物品"
+        label.TextColor3 = Color3.fromRGB(255,80,80)
+        label.TextSize = 16
+        label.Parent = tip
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 8)
+        corner.Parent = label
+        task.delay(2, function() tip:Destroy() end)
+        return
+    end
+
+    -- 全局变量存储
+    local originalValueCache = {} -- 存储属性原始值，用于开关还原
+    local pickupMarkers = {} -- 存储回收标记，用于清理
+    local pickupEnabled = false -- 回收功能开关状态
+
+    -- 强化物品类型识别（全类型覆盖）
+    local function determineItemType()
+        local keywordLib = {
+            ranged = {
+                "ammo", "clip", "magazine", "bullet", "projectile", "fire", "shoot", "gun", "rifle", "sniper",
+                "bow", "crossbow", "spread", "recoil", "reload", "firerate", "burst", "scope", "pellet", "rateoffire"
+            },
+            melee = {
+                "damage", "attack", "swing", "slash", "stab", "hit", "melee", "sword", "knife", "blade", "bat",
+                "club", "fist", "heavy", "light", "combo", "knockback", "range", "crit", "stamina"
+            },
+            throwable = {
+                "throw", "toss", "grenade", "bomb", "explosive", "fuse", "throwable", "projectile", "spin", "lob", "detonate"
+            },
+            consumable = {
+                "uses", "durability", "remaininguses", "charge", "consume", "eat", "drink", "potion", "food",
+                "heal", "health", "buff", "debuff", "amount", "count", "stack"
+            },
+            skill = {
+                "skill", "ability", "cd", "cooldown", "duration", "charge", "ult", "special", "active"
+            }
+        }
+        
+        local scores = { ranged = 0, melee = 0, throwable = 0, consumable = 0, skill = 0 }
+        
+        -- 全量扫描所有子对象，包括实例名和属性名
+        pcall(function()
+            for _, obj in pairs(tool:GetDescendants()) do
+                local nameLower = obj.Name:lower()
+                for typeName, keywords in pairs(keywordLib) do
+                    for _, kw in ipairs(keywords) do
+                        if nameLower:find(kw) then
+                            scores[typeName] = scores[typeName] + 1
+                        end
+                    end
+                end
+            end
+        end)
+
+        -- 优先级判定：远程 > 投掷 > 近战 > 消耗品 > 普通工具
+        local itemType, typeColor
+        if scores.ranged > 0 then
+            itemType, typeColor = "🔫 远程武器", Color3.fromRGB(255,100,100)
+        elseif scores.throwable > 0 then
+            itemType, typeColor = "💣 投掷武器", Color3.fromRGB(255,180,50)
+        elseif scores.melee > 0 then
+            itemType, typeColor = "⚔️ 近战武器", Color3.fromRGB(255,200,100)
+        elseif scores.consumable > 0 then
+            itemType, typeColor = "🧪 消耗品/道具", Color3.fromRGB(100,200,100)
+        else
+            itemType, typeColor = "📦 普通工具", Color3.fromRGB(150,150,255)
+        end
+
+        return itemType, typeColor, scores
+    end
+
+    local itemType, typeColor, typeScores = determineItemType()
+
+    -- UI配置
+    local UIConfig = {
+        MainBg = Color3.fromRGB(22,22,28),
+        TopBar = Color3.fromRGB(35,35,45),
+        ItemBg = Color3.fromRGB(28,28,36),
+        TextWhite = Color3.fromRGB(240,240,245),
+        BtnBlue = Color3.fromRGB(38,110,255),
+        BtnGreen = Color3.fromRGB(36,209,118),
+        BtnRed = Color3.fromRGB(236,80,80),
+        BtnOrange = Color3.fromRGB(255,140,30),
+        InputBg = Color3.fromRGB(40,40,50),
+    }
+
+    -- 创建主窗口
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "HeldItemEditor_NEW"
+    sg.Parent = CoreGui
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sg.ResetOnSpawn = false
+
+    local main = Instance.new("Frame")
+    main.Size = UDim2.new(0.8,0,0.85,0)
+    main.Position = UDim2.new(0.1,0,0.075,0)
+    main.BackgroundColor3 = UIConfig.MainBg
+    main.ClipsDescendants = true
+    main.Parent = sg
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0,8)
+    corner.Parent = main
+
+    -- 顶部栏
+    local top = Instance.new("Frame")
+    top.Size = UDim2.new(1,0,0,40)
+    top.BackgroundColor3 = UIConfig.TopBar
+    top.Parent = main
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(0, 150, 1, 0)
+    title.Position = UDim2.new(0, 10, 0, 0)
+    title.BackgroundTransparency = 1
+    title.Text = "📦 手持物品"
+    title.TextColor3 = UIConfig.TextWhite
+    title.TextSize = 18
+    title.Font = Enum.Font.SourceSansBold
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = top
+
+    -- 右侧按钮组
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.new(0, 40, 0, 40)
+    close.Position = UDim2.new(1, -40, 0, 0)
+    close.BackgroundColor3 = UIConfig.BtnRed
+    close.Text = "×"
+    close.TextColor3 = UIConfig.TextWhite
+    close.TextSize = 22
+    close.Parent = top
+    close.MouseButton1Click:Connect(function() sg:Destroy() end)
+
+    local icon = Instance.new("ImageLabel")
+    icon.Size = UDim2.new(0, 32, 0, 32)
+    icon.Position = UDim2.new(1, -80, 0, 4)
+    icon.BackgroundColor3 = Color3.fromRGB(50,50,60)
+    icon.Image = tool.TextureId or "rbxassetid://154966922"
+    icon.BackgroundTransparency = 0
+    icon.ScaleType = Enum.ScaleType.Fit
+    icon.Parent = top
+    local iconCorner = Instance.new("UICorner")
+    iconCorner.CornerRadius = UDim.new(0,4)
+    iconCorner.Parent = icon
+
+    local typeLabel = Instance.new("TextLabel")
+    typeLabel.Size = UDim2.new(0, 100, 0, 22)
+    typeLabel.Position = UDim2.new(1, -190, 0, 9)
+    typeLabel.BackgroundColor3 = typeColor
+    typeLabel.Text = itemType
+    typeLabel.TextColor3 = UIConfig.TextWhite
+    typeLabel.TextSize = 14
+    typeLabel.Font = Enum.Font.SourceSansBold
+    typeLabel.TextWrapped = true
+    typeLabel.Parent = top
+    local typeCorner = Instance.new("UICorner")
+    typeCorner.CornerRadius = UDim.new(0,4)
+    typeCorner.Parent = typeLabel
+
+    local copyBtn = Instance.new("TextButton")
+    copyBtn.Size = UDim2.new(0, 80, 0, 30)
+    copyBtn.Position = UDim2.new(1, -280, 0, 5)
+    copyBtn.BackgroundColor3 = Color3.fromRGB(70,130,220)
+    copyBtn.Text = "复制道具"
+    copyBtn.TextColor3 = UIConfig.TextWhite
+    copyBtn.TextSize = 14
+    copyBtn.Parent = top
+    local copyCorner = Instance.new("UICorner")
+    copyCorner.CornerRadius = UDim.new(0,4)
+    copyCorner.Parent = copyBtn
+    copyBtn.MouseButton1Click:Connect(function()
+        local backpack = plr:FindFirstChild("Backpack") or Instance.new("Backpack", plr)
+        local clone = tool:Clone()
+        clone.Parent = backpack
+        local tip = Instance.new("ScreenGui")
+        tip.Parent = CoreGui
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(0, 200, 0, 40)
+        label.Position = UDim2.new(0.5, -100, 0.5, -20)
+        label.BackgroundColor3 = Color3.fromRGB(15,15,15)
+        label.Text = "✅ 道具已复制到背包"
+        label.TextColor3 = Color3.fromRGB(80,255,80)
+        label.TextSize = 16
+        label.Parent = tip
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 8)
+        corner.Parent = label
+        task.delay(1.5, function() tip:Destroy() end)
+    end)
+
+    -- 滚动区域
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1,-10,1,-45)
+    scroll.Position = UDim2.new(0,5,0,42)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 6
+    scroll.CanvasSize = UDim2.new(0,0,1,0)
+    scroll.Parent = main
+
+    local list = Instance.new("UIListLayout")
+    list.SortOrder = Enum.SortOrder.LayoutOrder
+    list.Padding = UDim.new(0,6)
+    list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    list.Parent = scroll
+
+    -- 画布更新函数
+    local function updateCanvas()
+        task.wait()
+        scroll.CanvasSize = UDim2.new(0,0,0,list.AbsoluteContentSize.Y + 20)
+    end
+
+    -- 中文属性名映射（扩展全量）
+    local attrNameMap = {
+        damage = "伤害",
+        attack = "攻击力",
+        firerate = "射速",
+        rateoffire = "射速",
+        rate = "射速",
+        ammo = "当前弹药",
+        clip = "弹夹容量",
+        clipsize = "弹夹容量",
+        maxammo = "最大弹药",
+        reload = "换弹时间",
+        reloadtime = "换弹时间",
+        recoil = "后坐力",
+        spread = "子弹扩散",
+        range = "攻击范围",
+        distance = "攻击距离",
+        cooldown = "冷却时间",
+        cooldowntime = "冷却时间",
+        knockback = "击退距离",
+        speed = "速度",
+        velocity = "子弹速度",
+        bulletspeed = "子弹速度",
+        health = "血量",
+        uses = "使用次数",
+        durability = "耐久度",
+        remaininguses = "剩余使用次数",
+        maxuses = "最大使用次数",
+        name = "道具名称",
+        canbedropped = "可丢弃",
+        textureid = "贴图ID",
+        attackdelay = "攻击延迟",
+        attackcooldown = "攻击冷却",
+        firedelay = "开火延迟",
+        burst = "连发数",
+        burstsize = "连发数量",
+        shots = "射击次数",
+        requireshandle = "需要手持手柄",
+        crit = "暴击倍率",
+        critchance = "暴击概率",
+        heavy = "重击伤害",
+        combo = "连击上限",
+        fuse = "引信时间",
+        explode = "爆炸伤害",
+        explosionradius = "爆炸范围",
+        throwforce = "投掷力度",
+        throwdistance = "投掷距离",
+        heal = "治疗量",
+        buffduration = "buff持续时间",
+        skilldamage = "技能伤害",
+        skillcooldown = "技能冷却",
+        abilitycooldown = "技能冷却",
+        cdtimer = "CD时长",
+        chargedelay = "充能时间",
+        maxstack = "最大堆叠数",
+        stamina = "体力消耗"
+    }
+
+    -- UI创建函数（兼容原有逻辑，扩展功能）
+    local function createTitle(text, order)
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(1,-10,0,30)
+        f.LayoutOrder = order
+        f.BackgroundTransparency = 1
+        f.Parent = scroll
+
+        local t = Instance.new("TextLabel")
+        t.Size = UDim2.new(1,0,1,0)
+        t.BackgroundTransparency = 1
+        t.Text = "▌ "..text
+        t.TextColor3 = Color3.fromRGB(120,210,255)
+        t.TextSize = 16
+        t.Font = Enum.Font.SourceSansBold
+        t.TextXAlignment = Enum.TextXAlignment.Left
+        t.Parent = f
+
+        updateCanvas()
+        return order + 1
+    end
+
+    local function createNumberItem(name, obj, setter, getter, order)
+        local show = attrNameMap[name:lower()] or name
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(1,-10,0,42)
+        f.LayoutOrder = order
+        f.BackgroundColor3 = UIConfig.ItemBg
+        f.Parent = scroll
+
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0,6)
+        c.Parent = f
+
+        local n = Instance.new("TextLabel")
+        n.Size = UDim2.new(0,180,1,0)
+        n.Position = UDim2.new(0,10,0,0)
+        n.BackgroundTransparency = 1
+        n.Text = show
+        n.TextColor3 = UIConfig.TextWhite
+        n.TextSize = 15
+        n.TextXAlignment = Enum.TextXAlignment.Left
+        n.Parent = f
+
+        local box = Instance.new("TextBox")
+        box.Size = UDim2.new(0,160,0,32)
+        box.Position = UDim2.new(1,-170,0,5)
+        box.BackgroundColor3 = UIConfig.InputBg
+        box.Text = tostring(getter())
+        box.TextColor3 = UIConfig.TextWhite
+        box.TextSize = 14
+        box.ClearTextOnFocus = false
+        box.Parent = f
+
+        local bc = Instance.new("UICorner")
+        bc.CornerRadius = UDim.new(0,4)
+        bc.Parent = box
+
+        box.FocusLost:Connect(function()
+            local v = tonumber(box.Text)
+            if v then
+                setter(v)
+            end
+            box.Text = tostring(getter())
+        end)
+
+        updateCanvas()
+        return order + 1
+    end
+
+    local function createBoolItem(name, setter, getter, order)
+        local show = attrNameMap[name:lower()] or name
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(1,-10,0,42)
+        f.LayoutOrder = order
+        f.BackgroundColor3 = UIConfig.ItemBg
+        f.Parent = scroll
+
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0,6)
+        c.Parent = f
+
+        local n = Instance.new("TextLabel")
+        n.Size = UDim2.new(0,180,1,0)
+        n.Position = UDim2.new(0,10,0,0)
+        n.BackgroundTransparency = 1
+        n.Text = show
+        n.TextColor3 = UIConfig.TextWhite
+        n.TextSize = 15
+        n.TextXAlignment = Enum.TextXAlignment.Left
+        n.Parent = f
+
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(0,90,0,32)
+        btn.Position = UDim2.new(1,-100,0,5)
+        btn.BackgroundColor3 = getter() and UIConfig.BtnGreen or Color3.fromRGB(80,80,80)
+        btn.Text = getter() and "开启" or "关闭"
+        btn.TextColor3 = UIConfig.TextWhite
+        btn.TextSize = 14
+        btn.Parent = f
+
+        local bc = Instance.new("UICorner")
+        bc.CornerRadius = UDim.new(0,4)
+        bc.Parent = btn
+
+        btn.MouseButton1Click:Connect(function()
+            local new = not getter()
+            setter(new)
+            btn.BackgroundColor3 = new and UIConfig.BtnGreen or Color3.fromRGB(80,80,80)
+            btn.Text = new and "开启" or "关闭"
+        end)
+
+        updateCanvas()
+        return order + 1
+    end
+
+    local function createStringItem(name, setter, getter, order)
+        local show = attrNameMap[name:lower()] or name
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(1,-10,0,42)
+        f.LayoutOrder = order
+        f.BackgroundColor3 = UIConfig.ItemBg
+        f.Parent = scroll
+
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0,6)
+        c.Parent = f
+
+        local n = Instance.new("TextLabel")
+        n.Size = UDim2.new(0,180,1,0)
+        n.Position = UDim2.new(0,10,0,0)
+        n.BackgroundTransparency = 1
+        n.Text = show
+        n.TextColor3 = UIConfig.TextWhite
+        n.TextSize = 15
+        n.TextXAlignment = Enum.TextXAlignment.Left
+        n.Parent = f
+
+        local box = Instance.new("TextBox")
+        box.Size = UDim2.new(0,160,0,32)
+        box.Position = UDim2.new(1,-170,0,5)
+        box.BackgroundColor3 = UIConfig.InputBg
+        box.Text = getter()
+        box.TextColor3 = UIConfig.TextWhite
+        box.TextSize = 14
+        box.ClearTextOnFocus = false
+        box.Parent = f
+
+        local bc = Instance.new("UICorner")
+        bc.CornerRadius = UDim.new(0,4)
+        bc.Parent = box
+
+        box.FocusLost:Connect(function()
+            setter(box.Text)
+        end)
+
+        updateCanvas()
+        return order + 1
+    end
+
+    -- ====================== 全量属性扫描与分类 ======================
+    -- 1. 扫描所有Value对象
+    local allValueObjects = {}
+    pcall(function()
+        for _, obj in pairs(tool:GetDescendants()) do
+            if obj:IsA("NumberValue") or obj:IsA("IntValue") or obj:IsA("BoolValue") or obj:IsA("StringValue") then
+                local nameLower = obj.Name:lower()
+                local entry = {
+                    name = obj.Name,
+                    nameLower = nameLower,
+                    type = obj:IsA("NumberValue") or obj:IsA("IntValue") and "number" or obj:IsA("BoolValue") and "bool" or "string",
+                    obj = obj,
+                    get = function() return obj.Value end,
+                    set = function(v) obj.Value = v end
+                }
+                table.insert(allValueObjects, entry)
+                -- 缓存原始值，用于开关还原
+                originalValueCache[obj.Name] = obj.Value
+            end
+        end
+    end)
+
+    -- 2. 扫描Attributes属性
+    local allAttributes = {}
+    pcall(function()
+        for attrName, attrValue in pairs(tool:GetAttributes()) do
+            local nameLower = attrName:lower()
+            local t = type(attrValue)
+            if t == "number" or t == "boolean" or t == "string" then
+                local entry = {
+                    name = attrName,
+                    nameLower = nameLower,
+                    type = t == "number" and "number" or t == "boolean" and "bool" or "string",
+                    isAttribute = true,
+                    get = function() return tool:GetAttribute(attrName) end,
+                    set = function(v) tool:SetAttribute(attrName, v) end
+                }
+                table.insert(allAttributes, entry)
+                -- 缓存原始值
+                originalValueCache[attrName] = attrValue
+            end
+        end
+    end)
+
+    -- 合并所有属性
+    local allAttrs = {}
+    for _, v in ipairs(allValueObjects) do table.insert(allAttrs, v) end
+    for _, a in ipairs(allAttributes) do table.insert(allAttrs, a) end
+
+    -- 3. 按类型分类属性
+    local function filterAttrs(keywords)
+        local result = {}
+        local usedNames = {}
+        for _, kw in ipairs(keywords) do
+            for _, attr in ipairs(allAttrs) do
+                if not usedNames[attr.name] and attr.nameLower:find(kw) then
+                    table.insert(result, attr)
+                    usedNames[attr.name] = true
+                end
+            end
+        end
+        return result
+    end
+
+    -- 分类定义
+    local categoryConfig = {
+        meleeCore = {
+            title = "近战核心属性",
+            keywords = {"damage", "attack", "swing", "slash", "stab", "hit", "combo", "crit", "knockback", "range", "delay", "cooldown", "heavy", "light", "stamina", "durability", "uses"}
+        },
+        rangedCore = {
+            title = "远程核心属性",
+            keywords = {"damage", "firerate", "rate", "ammo", "clip", "reload", "recoil", "spread", "bullet", "range", "delay", "burst", "shoot", "fire", "pellet", "velocity"}
+        },
+        throwableCore = {
+            title = "投掷武器核心属性",
+            keywords = {"throw", "explode", "damage", "fuse", "radius", "range", "force", "cooldown", "uses", "detonate", "lob", "toss"}
+        },
+        consumableCore = {
+            title = "道具核心属性",
+            keywords = {"uses", "durability", "heal", "health", "buff", "duration", "cooldown", "delay", "stack", "count", "amount", "charge"}
+        },
+        skillCore = {
+            title = "技能/冷却属性",
+            keywords = {"skill", "ability", "cd", "cooldown", "duration", "charge", "ult", "special", "active"}
+        }
+    }
+
+    -- ====================== 开始构建UI ======================
+    local order = 1
+
+    -- 1. 基础属性
+    order = createTitle("基础属性", order)
+    local toolBaseAttr = {
+        {name = "道具名称", get = function() return tool.Name end, set = function(v) tool.Name = v end, type = "string"},
+        {name = "能否丢弃", get = function() return tool.CanBeDropped end, set = function(v) tool.CanBeDropped = v end, type = "bool"},
+        {name = "手持是否可见", get = function() return tool.RequiresHandle end, set = function(v) tool.RequiresHandle = v end, type = "bool"},
+    }
+    for _, attr in ipairs(toolBaseAttr) do
+        if attr.type == "string" then
+            order = createStringItem(attr.name, attr.set, attr.get, order)
+        elseif attr.type == "bool" then
+            order = createBoolItem(attr.name, attr.set, attr.get, order)
+        end
+    end
+
+    -- 2. 武器类型专属核心属性
+    local coreAttrs = {}
+    if itemType:find("近战武器") then
+        coreAttrs = filterAttrs(categoryConfig.meleeCore.keywords)
+        order = createTitle(categoryConfig.meleeCore.title, order)
+    elseif itemType:find("远程武器") then
+        coreAttrs = filterAttrs(categoryConfig.rangedCore.keywords)
+        order = createTitle(categoryConfig.rangedCore.title, order)
+    elseif itemType:find("投掷武器") then
+        coreAttrs = filterAttrs(categoryConfig.throwableCore.keywords)
+        order = createTitle(categoryConfig.throwableCore.title, order)
+    elseif itemType:find("消耗品") then
+        coreAttrs = filterAttrs(categoryConfig.consumableCore.keywords)
+        order = createTitle(categoryConfig.consumableCore.title, order)
+    else
+        coreAttrs = filterAttrs({"value", "count", "uses", "duration", "cooldown"})
+        order = createTitle("工具核心属性", order)
+    end
+
+    -- 渲染核心属性
+    for _, attr in ipairs(coreAttrs) do
+        if attr.type == "number" then
+            order = createNumberItem(attr.name, attr.set, attr.get, order)
+        elseif attr.type == "bool" then
+            order = createBoolItem(attr.name, attr.set, attr.get, order)
+        elseif attr.type == "string" then
+            order = createStringItem(attr.name, attr.set, attr.get, order)
+        end
+    end
+
+    -- 3. 技能/冷却属性
+    local skillAttrs = filterAttrs(categoryConfig.skillCore.keywords)
+    if #skillAttrs > 0 then
+        order = createTitle(categoryConfig.skillCore.title, order)
+        for _, attr in ipairs(skillAttrs) do
+            if attr.type == "number" then
+                order = createNumberItem(attr.name, attr.set, attr.get, order)
+            elseif attr.type == "bool" then
+                order = createBoolItem(attr.name, attr.set, attr.get, order)
+            elseif attr.type == "string" then
+                order = createStringItem(attr.name, attr.set, attr.get, order)
+            end
+        end
+    end
+
+    -- 4. 其他剩余属性
+    local usedNames = {}
+    for _, attr in ipairs(coreAttrs) do usedNames[attr.name] = true end
+    for _, attr in ipairs(skillAttrs) do usedNames[attr.name] = true end
+    local otherAttrs = {}
+    for _, attr in ipairs(allAttrs) do
+        if not usedNames[attr.name] then
+            table.insert(otherAttrs, attr)
+        end
+    end
+    if #otherAttrs > 0 then
+        order = createTitle("其他自定义属性", order)
+        for _, attr in ipairs(otherAttrs) do
+            if attr.type == "number" then
+                order = createNumberItem(attr.name, attr.set, attr.get, order)
+            elseif attr.type == "bool" then
+                order = createBoolItem(attr.name, attr.set, attr.get, order)
+            elseif attr.type == "string" then
+                order = createStringItem(attr.name, attr.set, attr.get, order)
+            end
+        end
+    end
+
+    -- 5. 额外修改与娱乐功能
+    order = createTitle("额外修改/娱乐功能", order)
+
+    -- 5.1 物品大小缩放（优化版：实时生效）
+    local scaleFrame = Instance.new("Frame")
+    scaleFrame.Size = UDim2.new(1,-10,0,50)
+    scaleFrame.LayoutOrder = order
+    scaleFrame.BackgroundColor3 = UIConfig.ItemBg
+    scaleFrame.Parent = scroll
+    local scaleCorner = Instance.new("UICorner")
+    scaleCorner.CornerRadius = UDim.new(0,6)
+    scaleCorner.Parent = scaleFrame
+
+    local scaleLabel = Instance.new("TextLabel")
+    scaleLabel.Size = UDim2.new(0,120,1,0)
+    scaleLabel.Position = UDim2.new(0.02,0,0,0)
+    scaleLabel.BackgroundTransparency = 1
+    scaleLabel.Text = "物品大小缩放"
+    scaleLabel.TextColor3 = UIConfig.TextWhite
+    scaleLabel.TextSize = 15
+    scaleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    scaleLabel.Parent = scaleFrame
+
+    local scaleInput = Instance.new("TextBox")
+    scaleInput.Size = UDim2.new(0,100,0,32)
+    scaleInput.Position = UDim2.new(0.3,0,0,9)
+    scaleInput.BackgroundColor3 = UIConfig.InputBg
+    scaleInput.Text = "1.0"
+    scaleInput.TextColor3 = UIConfig.TextWhite
+    scaleInput.TextSize = 14
+    scaleInput.ClearTextOnFocus = false
+    scaleInput.Parent = scaleFrame
+    local scaleInputCorner = Instance.new("UICorner")
+    scaleInputCorner.CornerRadius = UDim.new(0,4)
+    scaleInputCorner.Parent = scaleInput
+
+    local scaleTip = Instance.new("TextLabel")
+    scaleTip.Size = UDim2.new(0,150,1,0)
+    scaleTip.Position = UDim2.new(0.55,0,0,0)
+    scaleTip.BackgroundTransparency = 1
+    scaleTip.Text = "输入数值实时生效"
+    scaleTip.TextColor3 = Color3.fromRGB(180,180,180)
+    scaleTip.TextSize = 13
+    scaleTip.TextXAlignment = Enum.TextXAlignment.Left
+    scaleTip.Parent = scaleFrame
+
+    -- 缩放实时生效逻辑
+    scaleInput.FocusLost:Connect(function()
+        local scale = tonumber(scaleInput.Text)
+        if not scale or scale <= 0 then
+            scaleInput.Text = "1.0"
+            scale = 1.0
+        end
+        -- 缩放所有部件
+        for _, part in pairs(tool:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.Size = part.Size * scale
+            end
+        end
+    end)
+    order = order + 1
+
+    -- 5.2 攻击无冷却开关
+    local noCooldownState = false
+    order = createBoolItem("攻击无冷却",
+        function(newState)
+            noCooldownState = newState
+            if newState then
+                -- 开启：把所有冷却、间隔、换弹时间改成0
+                for _, attr in ipairs(allAttrs) do
+                    local nameLower = attr.nameLower
+                    if nameLower:find("cooldown") or nameLower:find("delay") or nameLower:find("reload") or nameLower:find("interval") or nameLower:find("firerate") then
+                        if attr.type == "number" then
+                            -- 先缓存原始值（防止之前没缓存到）
+                            if not originalValueCache[attr.name] then
+                                originalValueCache[attr.name] = attr.get()
+                            end
+                            -- 射速特殊处理：改成9999
+                            if nameLower:find("firerate") or nameLower:find("rate") then
+                                attr.set(9999)
+                            else
+                                attr.set(0)
+                            end
+                        end
+                    end
+                end
+            else
+                -- 关闭：还原原始值
+                for _, attr in ipairs(allAttrs) do
+                    local nameLower = attr.nameLower
+                    if nameLower:find("cooldown") or nameLower:find("delay") or nameLower:find("reload") or nameLower:find("interval") or nameLower:find("firerate") then
+                        if attr.type == "number" and originalValueCache[attr.name] ~= nil then
+                            attr.set(originalValueCache[attr.name])
+                        end
+                    end
+                end
+            end
+        end,
+        function() return noCooldownState end,
+        order
+    )
+    order = order + 1
+
+    -- 5.3 无限耐久/弹药开关
+    local infiniteAmmoState = false
+    order = createBoolItem("无限耐久/弹药",
+        function(newState)
+            infiniteAmmoState = newState
+            if newState then
+                -- 开启：把弹药、耐久、使用次数改成999999
+                for _, attr in ipairs(allAttrs) do
+                    local nameLower = attr.nameLower
+                    if nameLower:find("ammo") or nameLower:find("clip") or nameLower:find("durability") or nameLower:find("uses") or nameLower:find("remaining") then
+                        if attr.type == "number" then
+                            if not originalValueCache[attr.name] then
+                                originalValueCache[attr.name] = attr.get()
+                            end
+                            attr.set(999999)
+                        end
+                    end
+                end
+            else
+                -- 关闭：还原原始值
+                for _, attr in ipairs(allAttrs) do
+                    local nameLower = attr.nameLower
+                    if nameLower:find("ammo") or nameLower:find("clip") or nameLower:find("durability") or nameLower:find("uses") or nameLower:find("remaining") then
+                        if attr.type == "number" and originalValueCache[attr.name] ~= nil then
+                            attr.set(originalValueCache[attr.name])
+                        end
+                    end
+                end
+            end
+        end,
+        function() return infiniteAmmoState end,
+        order
+    )
+    order = order + 1
+
+    -- 5.4 丢弃物品回收标记开关
+    order = createBoolItem("丢弃物品回收标记",
+        function(newState)
+            pickupEnabled = newState
+            if not newState then
+                -- 关闭时清理所有标记
+                for _, marker in pairs(pickupMarkers) do
+                    pcall(function() marker:Destroy() end)
+                end
+                pickupMarkers = {}
+            end
+        end,
+        function() return pickupEnabled end,
+        order
+    )
+    order = order + 1
+
+    -- 回收标记核心逻辑
+    local function createPickupMarker(droppedTool)
+        if not pickupEnabled then return end
+        -- 防止重复创建
+        for _, m in pairs(pickupMarkers) do
+            if m:GetAttribute("BoundToolId") == droppedTool:GetFullName() then
+                return
+            end
+        end
+
+        -- 创建标记（纯本地创建，服务器不可见）
+        local marker = Instance.new("Part")
+        marker.Name = "ItemPickupMarker"
+        marker.Shape = Enum.PartType.Cylinder
+        marker.Size = Vector3.new(0.5, 3, 3)
+        marker.Rotation = Vector3.new(0, 0, 90)
+        marker.Position = droppedTool.Handle and droppedTool.Handle.Position or droppedTool:GetPivot().Position
+        marker.Anchored = true
+        marker.CanCollide = false
+        marker.CanTouch = true
+        marker.CanQuery = false
+        marker.Transparency = 0.5
+        marker.Material = Enum.Material.ForceField
+        marker.Color = Color3.new(1,1,1)
+        marker:SetAttribute("BoundToolId", droppedTool:GetFullName())
+        marker.Parent = workspace
+
+        -- 上方文字提示
+        local billboard = Instance.new("BillboardGui")
+        billboard.Size = UDim2.new(0, 150, 0, 40)
+        billboard.AlwaysOnTop = true
+        billboard.Parent = marker
+
+        local textLabel = Instance.new("TextLabel")
+        textLabel.Size = UDim2.new(1,0,1,0)
+        textLabel.BackgroundTransparency = 1
+        textLabel.Text = "📦 点击/触碰回收道具"
+        textLabel.TextColor3 = Color3.new(1,1,1)
+        textLabel.TextStrokeTransparency = 0
+        textLabel.TextSize = 14
+        textLabel.Font = Enum.Font.SourceSansBold
+        textLabel.Parent = billboard
+
+        -- 加入标记列表
+        table.insert(pickupMarkers, marker)
+
+        -- 监听工具状态：被捡起/销毁时，自动销毁标记
+        local toolCleanupConn
+        toolCleanupConn = droppedTool.AncestryChanged:Connect(function(_, newParent)
+            -- 工具被捡回背包/角色，或者被销毁
+            if newParent and (newParent:IsA("Backpack") or newParent:IsA("Model") and newParent:FindFirstChild("Humanoid")) then
+                pcall(function() marker:Destroy() end)
+                toolCleanupConn:Disconnect()
+                -- 从列表移除
+                for i=#pickupMarkers, 1, -1 do
+                    if pickupMarkers[i] == marker then
+                        table.remove(pickupMarkers, i)
+                        break
+                    end
+                end
+            end
+        end)
+
+        -- 触碰回收逻辑
+        local touchConn
+        touchConn = marker.Touched:Connect(function(hit)
+            local char = plr.Character
+            if not char then return end
+            if hit:IsDescendantOf(char) then
+                -- 玩家碰到了，把道具捡回背包
+                if droppedTool and droppedTool.Parent == workspace then
+                    droppedTool.Parent = plr.Backpack
+                end
+            end
+        end)
+
+        -- 点击回收逻辑
+        local clickDetector = Instance.new("ClickDetector")
+        clickDetector.MaxActivationDistance = 20
+        clickDetector.Parent = marker
+        clickDetector.MouseClick:Connect(function(player)
+            if player == plr then
+                if droppedTool and droppedTool.Parent == workspace then
+                    droppedTool.Parent = plr.Backpack
+                end
+            end
+        end)
+
+        -- 标记销毁时清理连接
+        marker.Destroying:Connect(function()
+            if toolCleanupConn then toolCleanupConn:Disconnect() end
+            if touchConn then touchConn:Disconnect() end
+        end)
+    end
+
+    -- 监听工具被丢弃
+    local toolDropConn = tool.AncestryChanged:Connect(function(_, newParent)
+        -- 工具被丢到了workspace里
+        if newParent == workspace and pickupEnabled then
+            task.wait(0.1) -- 等掉落完成
+            if tool.Parent == workspace then
+                createPickupMarker(tool)
+            end
+        end
+    end)
+
+    -- 监听workspace里的同名工具（防止玩家手动丢了）
+    local workspaceToolConn = workspace.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") and child.Name == tool.Name and pickupEnabled then
+            task.wait(0.1)
+            createPickupMarker(child)
+        end
+    end)
+
+    -- 更新画布
+    updateCanvas()
+
+    -- ====================== 窗口关闭/物品卸下时的清理逻辑 ======================
+    local function fullCleanup()
+        -- 清理所有回收标记
+        for _, marker in pairs(pickupMarkers) do
+            pcall(function() marker:Destroy() end)
+        end
+        pickupMarkers = {}
+        -- 清理事件连接
+        if toolDropConn then toolDropConn:Disconnect() end
+        if workspaceToolConn then workspaceToolConn:Disconnect() end
+    end
+
+    -- 物品被卸下时关闭窗口并清理
+    local unequipConn = tool.Unequipped:Connect(function()
+        fullCleanup()
+        sg:Destroy()
+    end)
+
+    -- 物品被销毁时清理
+    local destroyConn = tool.AncestryChanged:Connect(function(_, parent)
+        if parent == nil then
+            fullCleanup()
+            sg:Destroy()
+        end
+    end)
+
+    -- 窗口被关闭时清理
+    sg.Destroying:Connect(function()
+        fullCleanup()
+        unequipConn:Disconnect()
+        destroyConn:Disconnect()
+    end)
+
+    -- 玩家角色重生时清理
+    local charAddedConn = plr.CharacterAdded:Connect(function()
+        fullCleanup()
+        sg:Destroy()
+    end)
+end
+
+-- ====================== 主UI框架 ======================
+local mainSg = Instance.new("ScreenGui")
+mainSg.Name = "LegendFixMenu"
+mainSg.Parent = CoreGui
+mainSg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+mainSg.ResetOnSpawn = false
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainWindow"
+mainFrame.Size = UDim2.new(0.78, 0, 0.82, 0)
+mainFrame.Position = UDim2.new(0.11, 0, 0.09, 0)
+mainFrame.BackgroundColor3 = Config.MainBg
+mainFrame.BorderSizePixel = 1
+mainFrame.BorderColor3 = Color3.new(0.3,0.3,0.35)
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = mainSg
+
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, -100, 0, 40)
+topBar.Position = UDim2.new(0, 0, 0, 0)
+topBar.BackgroundColor3 = Config.TabBarBg
+topBar.Parent = mainFrame
+
+local titleText = Instance.new("TextLabel")
+titleText.Size = UDim2.new(1, -20, 1, 0)
+titleText.Position = UDim2.new(0, 10, 0, 0)
+titleText.BackgroundTransparency = 1
+titleText.Text = "全能娱乐脚本"
+titleText.TextColor3 = Config.TextWhite
+titleText.TextSize = 18
+titleText.Parent = topBar
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 50, 0, 40)
+minBtn.Position = UDim2.new(1, -100, 0, 0)
+minBtn.BackgroundColor3 = Config.BtnNormal
+minBtn.Text = "-"
+minBtn.TextColor3 = Config.TextWhite
+minBtn.TextSize = 24
+minBtn.Parent = mainFrame
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 50, 0, 40)
+closeBtn.Position = UDim2.new(1, -50, 0, 0)
+closeBtn.BackgroundColor3 = Config.BtnRed
+closeBtn.Text = "×"
+closeBtn.TextColor3 = Config.TextWhite
+closeBtn.TextSize = 24
+closeBtn.Parent = mainFrame
+
+local floatBall = Instance.new("TextButton")
+floatBall.Name = "FloatBall"
+floatBall.Size = UDim2.new(0, 60, 0, 60)
+floatBall.Position = UDim2.new(0, 60, 0, 60)
+floatBall.BackgroundColor3 = Color3.new(0.1,0.1,0.12)
+floatBall.BorderSizePixel = 2
+floatBall.BorderColor3 = Color3.new(0.2,0.3,0.55)
+floatBall.Visible = false
+floatBall.Text = "菜单"
+floatBall.TextColor3 = Config.TextWhite
+floatBall.TextSize = 14
+floatBall.Parent = mainSg
+floatBall.AutoButtonColor = false
+
+local isDragging = false
+local dragStartPos = Vector2.new(0,0)
+local ballStartPos = UDim2.new(0,0,0,0)
+
+floatBall.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        isDragging = true
+        dragStartPos = UIS:GetMouseLocation()
+        ballStartPos = floatBall.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if not isDragging then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        local currentPos = UIS:GetMouseLocation()
+        local delta = currentPos - dragStartPos
+        local newX = ballStartPos.X.Offset + delta.X
+        local newY = ballStartPos.Y.Offset + delta.Y
+        newX = math.clamp(newX, 0, camera.ViewportSize.X - 60)
+        newY = math.clamp(newY, 0, camera.ViewportSize.Y - 60)
+        floatBall.Position = UDim2.new(0, newX, 0, newY)
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        isDragging = false
+    end
+end)
+
+floatBall.MouseButton1Click:Connect(function()
+    mainFrame.Visible = true
+    floatBall.Visible = false
+end)
+minBtn.MouseButton1Click:Connect(function()
+    mainFrame.Visible = false
+    floatBall.Visible = true
+end)
+closeBtn.MouseButton1Click:Connect(function()
+    ClearAllLoops()
+    StopEnemyShield()
+    pcall(function()
+        CoreGui.AimTurnSettings:Destroy()
+        CoreGui.ShieldSettings:Destroy()
+        CoreGui.ItemListWindow:Destroy()
+        CoreGui.ItemSettingWindow:Destroy()
+        CoreGui.HeldItemEditorWindow:Destroy()
+    end)
+    mainSg:Destroy()
+end)
+
+local tabFrame = Instance.new("Frame")
+tabFrame.Name = "TabBar"
+tabFrame.Size = UDim2.new(0, 140, 1, -40)
+tabFrame.Position = UDim2.new(0, 0, 0, 40)
+tabFrame.BackgroundColor3 = Config.TabBarBg
+tabFrame.Parent = mainFrame
+
+local contentFrame = Instance.new("ScrollingFrame")
+contentFrame.Name = "ContentArea"
+contentFrame.Size = UDim2.new(1, -140, 1, -40)
+contentFrame.Position = UDim2.new(0, 140, 0, 40)
+contentFrame.BackgroundTransparency = 1
+contentFrame.BorderSizePixel = 0
+contentFrame.ScrollBarThickness = 6
+contentFrame.Parent = mainFrame
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 10)
+listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+listLayout.Parent = contentFrame
+listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    contentFrame.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 30)
+end)
+
+local function ClearContent()
+    for _, v in pairs(contentFrame:GetChildren()) do
+        if v ~= listLayout then v:Destroy() end
+    end
+end
+local function CreateTitle(text)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(0.96,0,0,35)
+    f.BackgroundTransparency = 1
+    f.Parent = contentFrame
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.new(1,0,1,0)
+    t.BackgroundTransparency = 1
+    t.Text = "—— "..text.." ——"
+    t.TextColor3 = Config.TextWhite
+    t.TextSize = 18
+    t.Parent = f
+end
+local function CreateSwitchBtn(text, getState, onEnable, onDisable)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(0.96,0,0,50)
+    f.BackgroundTransparency = 1
+    f.Parent = contentFrame
+    local enabled = getState()
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1,0,1,0)
+    btn.BackgroundColor3 = enabled and Config.BtnRed or Config.BtnPurple
+    btn.Text = enabled and "关闭 "..text or "开启 "..text
+    btn.TextColor3 = Config.TextWhite
+    btn.TextSize = 17
+    btn.Parent = f
+    btn.MouseButton1Click:Connect(function()
+        enabled = not enabled
+        btn.BackgroundColor3 = enabled and Config.BtnRed or Config.BtnPurple
+        btn.Text = enabled and "关闭 "..text or "开启 "..text
+        if enabled then pcall(onEnable) else pcall(onDisable) ClearAllLoops() end
+    end)
+end
+local function CreateFuncBtn(text, color, cb)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(0.96,0,0,50)
+    f.BackgroundTransparency = 1
+    f.Parent = contentFrame
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1,0,1,0)
+    btn.BackgroundColor3 = color
+    btn.Text = text
+    btn.TextColor3 = Config.TextWhite
+    btn.TextSize = 17
+    btn.Parent = f
+    btn.MouseButton1Click:Connect(function() pcall(cb) end)
+end
+local function CreateSwitchWithSetting(text, getState, onEnable, onDisable, onSettingClick)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(0.96,0,0,50)
+    f.BackgroundTransparency = 1
+    f.Parent = contentFrame
+    local enabled = getState()
+    local switchBtn = Instance.new("TextButton")
+    switchBtn.Size = UDim2.new(0.73,0,1,0)
+    switchBtn.Position = UDim2.new(0,0,0,0)
+    switchBtn.BackgroundColor3 = enabled and Config.BtnRed or Config.BtnPurple
+    switchBtn.Text = enabled and "关闭 "..text or "开启 "..text
+    switchBtn.TextColor3 = Config.TextWhite
+    switchBtn.TextSize = 17
+    switchBtn.Parent = f
+    local settingBtn = Instance.new("TextButton")
+    settingBtn.Size = UDim2.new(0.25,0,1,0)
+    settingBtn.Position = UDim2.new(0.75,0,0,0)
+    settingBtn.BackgroundColor3 = Config.BtnBlue
+    settingBtn.Text = "设置"
+    settingBtn.TextColor3 = Config.TextWhite
+    settingBtn.TextSize = 15
+    settingBtn.Parent = f
+    switchBtn.MouseButton1Click:Connect(function()
+        enabled = not enabled
+        switchBtn.BackgroundColor3 = enabled and Config.BtnRed or Config.BtnPurple
+        switchBtn.Text = enabled and "关闭 "..text or "开启 "..text
+        if enabled then pcall(onEnable) else pcall(onDisable) ClearAllLoops() end
+    end)
+    settingBtn.MouseButton1Click:Connect(function()
+        pcall(onSettingClick)
+    end)
+end
+
+local function ShowNormalPage()
+    ClearContent()
+    CreateTitle("飞行功能")
+    CreateFuncBtn("启动原版飞行脚本", Config.BtnBlue, RunOriginalFly)
+    CreateTitle("核心功能")
+    CreateSwitchBtn("穿墙模式", function() return GlobalState.WallHack end, StartWallHack, StopWallHack)
+    CreateSwitchBtn("全亮夜视", function() return GlobalState.NightVision end, StartNightVision, StopNightVision)
+end
+
+local function ShowCombatPage()
+    ClearContent()
+    CreateTitle("战斗核心功能")
+    CreateSwitchBtn("自动攻击（拿武器就打）", function() return GlobalState.AutoAttack end, StartAutoAttack, StopAutoAttack)
+    CreateSwitchWithSetting("身体自动转向锁敌", function() return GlobalState.AutoAimTurn end, StartAutoAimTurn, StopAutoAimTurn, OpenAimTurnSettings)
+end
+
+local function ShowFunPage()
+    ClearContent()
+    CreateTitle("道具功能")
+    CreateFuncBtn("全服务器道具获取", Config.BtnOrange, OpenItemListWindow)
+    CreateFuncBtn("手持物品属性修改", Config.BtnPurple, OpenHeldItemEditor)
+    CreateTitle("隔离功能")
+    CreateSwitchWithSetting("隔离敌人（自动推开）", function() return GlobalState.EnemyShield end, StartEnemyShield, StopEnemyShield, OpenShieldSettings)
+end
+
+local tabButtons = {}
+local function AddTab(text, y, func)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1,-10,0,42)
+    btn.Position = UDim2.new(0,5,0,y)
+    btn.BackgroundColor3 = Config.TabNormal
+    btn.Text = text
+    btn.TextColor3 = Config.TextWhite
+    btn.TextSize = 16
+    btn.Parent = tabFrame
+    btn.MouseButton1Click:Connect(function()
+        for _,b in pairs(tabButtons) do b.BackgroundColor3 = Config.TabNormal end
+        btn.BackgroundColor3 = Config.TabActive
+        ClearAllLoops()
+        func()
+    end)
+    table.insert(tabButtons, btn)
+end
+
+AddTab("通用功能",10,ShowNormalPage)
+AddTab("战斗功能",60,ShowCombatPage)
+AddTab("娱乐搞怪",110,ShowFunPage)
+
+tabButtons[1].BackgroundColor3 = Config.TabActive
+ShowNormalPage()
+
+mainSg.Destroying:Connect(function()
+    ClearAllLoops()
+    StopEnemyShield()
+    pcall(function()
+        CoreGui.AimTurnSettings:Destroy()
+        CoreGui.ShieldSettings:Destroy()
+        CoreGui.ItemListWindow:Destroy()
+        CoreGui.ItemSettingWindow:Destroy()
+        CoreGui.HeldItemEditorWindow:Destroy()
+    end)
+end)
+
+plr.CharacterAdded:Connect(function()
+    task.wait(0.5)
+end)
